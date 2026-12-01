@@ -147,7 +147,7 @@ export default {
             isLocalInputActive: false,
             localInputTimer: null,
             taskDefinitions: [
-                { id: "ingresos", title: "Recepciones", description: "Validación de ingresos.", fetch: true, label: "Abiertas", permission: "WMDs Operator - Reception", buttons_to_add: false, buttons_to_subtract: true, stock_input_add: true, backorder: true, extra_products: false, res_model: 'stock.picking', scan_source: false, scan_dest: false, any_source: true, any_dest: true, check_empty_dest_location: false },
+                { id: "ingresos", title: "Recepciones", description: "Validación de ingresos.", fetch: true, label: "Abiertas", permission: "WMDs Operator - Reception", buttons_to_add: false, buttons_to_subtract: true, stock_input_add: true, backorder: true, extra_products: false, res_model: 'stock.picking', scan_source: false, scan_dest: false, any_source: true, any_dest: true, check_empty_dest_location: false, require_product_scan: true },
                 { id: "acomodo", title: "Rackeo", description: "Acomodo de productos.", fetch: true, label: "Abiertos", permission: "WMDs Operator - Forklift operator", buttons_to_add: true, buttons_to_subtract: true, stock_input_add: false, backorder: true, extra_products: false, res_model: 'stock.picking', scan_source: false, scan_dest: true, any_source: true, any_dest: true, check_empty_dest_location: true },
                 { id: "batch_pick", title: "Plan de pickeo", description: "Plan de pickeo", fetch: true, label: "Asignados", permission: "WMDs Operator - Picker", buttons_to_add: true, buttons_to_subtract: true, stock_input_add: false, backorder: false, extra_products: false, res_model: 'stock.picking.batch', post_validate: 'post_batch_validate', scan_source: true, scan_dest: false, any_source: false, any_dest: false, check_empty_dest_location: false },
                 { id: "block_bin", title: "Bloquear BIN", description: "Escanear y bloquear un BIN", fetch: false, label: "Bloquear", view: "BlockBinComponent", permission: "WMDs Operator - Picker" },
@@ -559,7 +559,8 @@ export default {
                         scan_dest: taskDef.scan_dest,
                         any_source: taskDef.any_source,
                         any_dest: taskDef.any_dest,
-                        check_empty_dest_location: taskDef.check_empty_dest_location
+                        check_empty_dest_location: taskDef.check_empty_dest_location,
+                        require_product_scan: Boolean(taskDef.require_product_scan)
                     }
                 };
                 this.store.mandatory_uncompleted.user = this.store.role.email;

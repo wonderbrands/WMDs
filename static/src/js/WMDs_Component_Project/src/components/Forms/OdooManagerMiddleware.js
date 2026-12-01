@@ -77,7 +77,7 @@ class OdooManagerMiddlewareDev extends OdooManagerMiddlewareDefinition{
                 return filteredIngresos;
 
             case "features":
-                return { features: { cancel: true } };
+                return { features: { cancel: true, rackeo_import: true } };
 
             case "location_preview":
                 return {

@@ -331,7 +331,8 @@ export const useGeneralStore = defineStore('general_store', {
         rackeo_import: {
             title: "Importar Rackeo",
             description: "Carga masiva de rackeos (STOR) a partir de Excel",
-            value: "rackeo_import"
+            value: "rackeo_import",
+            feature: "rackeo_import"
         },
         order_channel: {
             title: "Canal SLA & Pedidos",

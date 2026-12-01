@@ -67,14 +67,18 @@
                             </small>
                         </div>
                     </div>
+                    <div v-if="localConfig.require_product_scan && !isCurrentLineProductScanned" class="scan-required-hint">
+                        <i class="fa fa-barcode"></i>
+                        <span>Escanea el producto al menos una vez para habilitar los controles de cantidad.</span>
+                    </div>
                     <div class="action-buttons">
                         <template v-if="localConfig.buttons_to_add">
-                            <Button label="+1" class="p-button-success" @click="incrementPicked(1)" :disabled="(isLineComplete && !localConfig.extra_products) || (localConfig.scan_source && currentStep === 'location_src')" />
-                            <Button label="+5" class="p-button-success" @click="incrementPicked(5)" :disabled="(isLineComplete && !localConfig.extra_products) || (localConfig.scan_source && currentStep === 'location_src')" />
-                            <Button label="Todo" class="p-button-success" @click="incrementPicked(currentLine.qty_demand - currentLine.picked)" :disabled="isLineComplete || (localConfig.scan_source && currentStep === 'location_src')" />
+                            <Button label="+1" class="p-button-success" @click="incrementPicked(1)" :disabled="(isLineComplete && !localConfig.extra_products) || isManualQtyBlocked" />
+                            <Button label="+5" class="p-button-success" @click="incrementPicked(5)" :disabled="(isLineComplete && !localConfig.extra_products) || isManualQtyBlocked" />
+                            <Button label="Todo" class="p-button-success" @click="incrementPicked(currentLine.qty_demand - currentLine.picked)" :disabled="isLineComplete || isManualQtyBlocked" />
                         </template>
                         <template v-if="localConfig.buttons_to_subtract">
-                            <Button label="-1" class="p-button-warning" @click="incrementPicked(-1)" :disabled="currentLine.picked <= 0 || (localConfig.scan_source && currentStep === 'location_src')" />
+                            <Button label="-1" class="p-button-warning" @click="incrementPicked(-1)" :disabled="currentLine.picked <= 0 || isManualQtyBlocked" />
                         </template>
                     </div>
 
@@ -90,9 +94,9 @@
                                 buttonLayout="horizontal" 
                                 @focus="isManualInputFocused = true"
                                 @blur="isManualInputFocused = false"
-                                :disabled="localConfig.scan_source && currentStep === 'location_src'"
+                                :disabled="isManualQtyBlocked"
                             />
-                            <Button label="ESTABLECER" icon="fa fa-check" class="p-button-primary" @click="incrementTo(manualQty)" :disabled="manualQty <= 0 || (localConfig.scan_source && currentStep === 'location_src')" />
+                            <Button label="ESTABLECER" icon="fa fa-check" class="p-button-primary" @click="incrementTo(manualQty)" :disabled="manualQty <= 0 || isManualQtyBlocked" />
                         </div>
                     </div>
 
@@ -236,7 +240,8 @@ export default {
                 backorder: true,
                 scan_source: false,
                 scan_dest: false,
-                check_empty_dest_location: false
+                check_empty_dest_location: false,
+                require_product_scan: false
             })
         }
     },
@@ -249,6 +254,7 @@ export default {
             scannedLocationSrc: null,
             scannedLocationDest: null,
             scannedLineIds: [],
+            scannedProductLineIds: [],
             scannerKey: 0,
             loading: false,
             localConfig: { ...this.config },
@@ -302,6 +308,14 @@ export default {
         },
         isLineComplete() {
             return this.currentLine && this.currentLine.picked >= this.currentLine.qty_demand;
+        },
+        isCurrentLineProductScanned() {
+            if (!this.localConfig.require_product_scan) return true;
+            if (!this.currentLine) return false;
+            return this.scannedProductLineIds.includes(this.currentLine.id) || this.currentLine.picked > 0;
+        },
+        isManualQtyBlocked() {
+            return (this.localConfig.scan_source && this.currentStep === 'location_src') || !this.isCurrentLineProductScanned;
         },
         totalPickedCount() {
             return (this.operationData.lines || []).reduce((acc, l) => acc + l.picked, 0);
@@ -564,6 +578,9 @@ export default {
                     if (line) {
                         line.picked = res.new_picked;
                         this.currentLine = line;
+                        if (!this.scannedProductLineIds.includes(line.id)) {
+                            this.scannedProductLineIds.push(line.id);
+                        }
                         
                         if (this.isLineComplete && !this.localConfig.extra_products) {
                             this.$toast.add({ severity: 'success', summary: 'Completado', detail: line.product_name, life: 2000 });
@@ -581,6 +598,15 @@ export default {
         },
         async incrementPicked(amt) {
             if (!this.currentLine) return;
+            if (!this.isCurrentLineProductScanned) {
+                this.$toast.add({
+                    severity: 'warn',
+                    summary: 'Escaneo requerido',
+                    detail: 'Primero debes escanear el producto al menos una vez.',
+                    life: 3000
+                });
+                return;
+            }
             
             if (amt > 0 && !this.localConfig.extra_products && (this.currentLine.picked + amt > this.currentLine.qty_demand)) {
                 this.$toast.add({ severity: 'error', summary: 'Límite alcanzado', detail: 'has recogido la cantidad necesaria del SKU para este pedido', life: 3000 });
@@ -614,6 +640,15 @@ export default {
         },
         async incrementTo(targetQty) {
             if (!this.currentLine) return;
+            if (!this.isCurrentLineProductScanned) {
+                this.$toast.add({
+                    severity: 'warn',
+                    summary: 'Escaneo requerido',
+                    detail: 'Primero debes escanear el producto al menos una vez.',
+                    life: 3000
+                });
+                return;
+            }
             
             // Calculate increment needed to reach targetQty
             const amt = targetQty - this.currentLine.picked;
@@ -973,6 +1008,19 @@ export default {
 
 .action-buttons { display: flex; gap: 8px; }
 .action-buttons button { flex: 1; height: 40px; font-weight: bold; font-size: 0.8rem; }
+.scan-required-hint {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    background: #fff7ed;
+    color: #9a3412;
+    border: 1px solid #fdba74;
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+}
 
 .list-section { background: #fff; border-radius: 8px; overflow: hidden; border: 1px solid #eee; }
 .list-header-sticky { padding: 0.75rem; background: #f1f5f9; font-weight: 800; font-size: 0.85rem; color: #475569; border-bottom: 1px solid #e2e8f0; }

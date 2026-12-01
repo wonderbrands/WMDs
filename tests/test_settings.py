@@ -47,3 +47,14 @@ class TestWmdsSettings(TransactionCase):
         with patch.object(IrModule, 'button_immediate_install', return_value=False) as install:
             self.env['res.config.settings'].create({field: True}).execute()
         install.assert_called_once()
+
+    def test_rackeo_import_setting_in_view_and_param(self):
+        arch = self.env['res.config.settings'].get_views([(False, 'form')])['views']['form']['arch']
+        self.assertIn('name="show_rackeo_import"', arch)
+
+        icp = self.env['ir.config_parameter'].sudo()
+        self.env['res.config.settings'].create({'show_rackeo_import': True}).execute()
+        self.assertEqual(icp.get_param('wmds.show_rackeo_import'), 'True')
+
+        self.env['res.config.settings'].create({'show_rackeo_import': False}).execute()
+        self.assertFalse(icp.get_param('wmds.show_rackeo_import'))

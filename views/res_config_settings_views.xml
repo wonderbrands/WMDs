@@ -19,6 +19,13 @@
                             </div>
                         </setting>
                     </block>
+                    <block title="Rackeo" name="wmds_rackeo_setting_container">
+                        <setting id="wmds_show_rackeo_import_setting"
+                                 string="Importador de Rackeo"
+                                 help="Muestra el menú 'Importar Rackeo' en la barra lateral del Manager WMDs.">
+                            <field name="show_rackeo_import"/>
+                        </setting>
+                    </block>
                 </app>
             </xpath>
         </field>
