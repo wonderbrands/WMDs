@@ -15,3 +15,8 @@ class ResConfigSettings(models.TransientModel):
         string="Cancelaciones",
         help="Reubica a Guardería el stock de pedidos cancelados y retiene el OUT "
              "cuando la cancelación llega en pleno despacho.")
+    show_rackeo_import = fields.Boolean(
+        string="Mostrar Importador de Rackeo",
+        config_parameter="wmds.show_rackeo_import",
+        help="Muestra la opción 'Importar Rackeo' en el menú lateral del Manager WMDs.",
+    )

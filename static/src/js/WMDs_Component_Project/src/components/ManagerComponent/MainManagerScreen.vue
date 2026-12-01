@@ -5,7 +5,7 @@
     <UnassignedBins v-else-if="store.main_manager_screen.value === 'unassigned_bins'" />
     <LocationBlocking v-else-if="store.main_manager_screen.value === 'location_blocking'" />
     <LocationUnblocking v-else-if="store.main_manager_screen.value === 'location_unblocking'" />
-    <ImportRackeoHelper v-else-if="store.main_manager_screen.value === 'rackeo_import'" />
+    <ImportRackeoHelper v-else-if="store.main_manager_screen.value === 'rackeo_import' && store.hasFeature('rackeo_import')" />
     <OrderChannelView v-else-if="store.main_manager_screen && store.main_manager_screen.value === 'order_channel'" />
     <div v-else class="home-screen">
         <h1>Bienvenido al WMDs Manager</h1>

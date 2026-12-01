@@ -26,3 +26,15 @@ class TestWmdsFeatures(TransactionCase):
         with patch.object(features_ctrl, 'request', MagicMock(env=self.env)):
             res = features_ctrl.WmdsFeaturesController().get_features()
         self.assertEqual(res, {'features': self.env['wmds.features']._wmds_features()})
+
+    def test_rackeo_import_feature_follows_config_parameter(self):
+        icp = self.env['ir.config_parameter'].sudo()
+        icp.set_param('wmds.show_rackeo_import', False)
+        self.assertNotIn('rackeo_import', self.env['wmds.features']._wmds_features())
+
+        icp.set_param('wmds.show_rackeo_import', 'True')
+        features = self.env['wmds.features']._wmds_features()
+        self.assertTrue(features.get('rackeo_import'))
+        with patch.object(features_ctrl, 'request', MagicMock(env=self.env)):
+            res = features_ctrl.WmdsFeaturesController().get_features()
+        self.assertTrue(res['features'].get('rackeo_import'))

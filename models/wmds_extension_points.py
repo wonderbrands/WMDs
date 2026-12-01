@@ -89,7 +89,12 @@ class WmdsFeatures(models.AbstractModel):
         """Funcionalidades que el front puede mostrar (`/wmds/v2/features`).
 
         Cada complemento agrega su clave: ``res = super()._wmds_features(); res['x'] = True``.
+        También expone interruptores de configuración en `ir.config_parameter`.
 
-        :return: dict {clave: True}. Una clave ausente = complemento no instalado.
+        :return: dict {clave: True}. Una clave ausente = funcionalidad inactiva.
         """
-        return {}
+        features = {}
+        show_rackeo = self.env['ir.config_parameter'].sudo().get_param('wmds.show_rackeo_import')
+        if show_rackeo and str(show_rackeo).lower() not in ('0', 'false', 'no'):
+            features['rackeo_import'] = True
+        return features
