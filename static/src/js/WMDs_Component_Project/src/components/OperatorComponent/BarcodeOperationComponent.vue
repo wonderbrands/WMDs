@@ -852,8 +852,11 @@ export default {
             
             const isComplete = targetLine.picked >= targetLine.qty_demand;
             const allowPartial = this.localConfig.backorder;
-            
-            if ((isComplete || allowPartial) && this.localConfig.scan_dest) {
+            const isProductScanned = !this.localConfig.require_product_scan
+                || this.scannedProductLineIds.includes(targetLine.id)
+                || targetLine.picked > 0;
+
+            if (isProductScanned && (isComplete || allowPartial) && this.localConfig.scan_dest) {
                 this.currentStep = 'location_dest';
             } else if (this.localConfig.scan_source) {
                 this.currentStep = 'location_src';
