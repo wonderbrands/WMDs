@@ -1184,7 +1184,7 @@ export default {
                         }
                     } else {
                         console.warn("No se pudo conectar Vue con el ActionManager de Odoo. Abriendo PDF...");
-                        const pdfUrl = window.location.origin + `/report/pdf/wmds.report_dispatch_sheet_document/${this.printData.session_id}`;
+                        const pdfUrl = window.location.origin + `/report/pdf/wmds_dispatch.report_dispatch_sheet_document/${this.printData.session_id}`;
                         window.open(pdfUrl, '_blank');
                     }
 

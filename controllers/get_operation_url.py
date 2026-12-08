@@ -120,13 +120,10 @@ class GetURLOfPick(http.Controller):
                 # Remove all moves/picks of this SO from the DOCK
                 all_pickings = request.env['stock.picking'].sudo().search([('sale_id', '=', so.id)])
                 all_moves = all_pickings.mapped('move_ids')
-                dock_moves = all_moves.filtered(lambda m: m.on_dock or m.dock_id)
+                dock_moves = all_moves.filtered(lambda m: m._wmds_get_staging_info().get('on_dock') or m._wmds_get_staging_info().get('dock_id'))
                 if dock_moves:
-                    dock_moves.write({
-                        'on_dock': False,
-                        'dock_id': False,
-                        'dispatched': True
-                    })
+                    dock_moves._wmds_clear_staging()
+                    dock_moves.write({'dispatched': True})
 
                 log_msg = f"Despacho Mayoreo: Pedido {so.name} validado por escaneo y OUT cerrado."
                 request.env["wmds.log"].sudo().create({
@@ -172,20 +169,16 @@ class GetURLOfPick(http.Controller):
             )
             
             # Identify which of these original moves are currently on dock
-            moves_on_dock = pful_moves.filtered(lambda m: m.on_dock)
+            moves_on_dock = pful_moves.filtered(lambda m: m._wmds_get_staging_info().get('on_dock'))
             
             if moves_on_dock:
                 for move in moves_on_dock:
-                    dock_name = move.dock_id.name if move.dock_id else "DOCK"
+                    dock_name = move._wmds_get_staging_info().get('dock_name') or "DOCK"
                     origin_pick = move.picking_id.name
                     
                     # Mark PFUL move as dispatched
-                    move.sudo().write({
-                        'on_dock': False,
-                        'dock_id': False,
-                        'dispatched': True,
-                        'qty_dispatched': move.quantity
-                    })
+                    move.sudo()._wmds_clear_staging()
+                    move.sudo()._wmds_apply_dispatch_qty(move.quantity)
                     
                     log_msg = f"Despacho Fulfillment: Operación {pick.name}. Producto {move.product_id.display_name} (Origen: {origin_pick}) retirado de {dock_name} por {operator_name}."
                     request.env["wmds.log"].sudo().create({

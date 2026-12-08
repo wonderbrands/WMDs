@@ -18,6 +18,11 @@
                                 Las opciones por almacén están en Inventario → Configuración → Almacenes.
                             </div>
                         </setting>
+                        <setting id="wmds_addon_cone"
+                                 string="Conos de despacho"
+                                 help="Permite armar conos con QR reutilizable antes de la paquetería, confirmar sus EIs y despachar el cono completo.">
+                            <field name="module_wmds_cone"/>
+                        </setting>
                     </block>
                     <block title="Rackeo" name="wmds_rackeo_setting_container">
                         <setting id="wmds_show_rackeo_import_setting"

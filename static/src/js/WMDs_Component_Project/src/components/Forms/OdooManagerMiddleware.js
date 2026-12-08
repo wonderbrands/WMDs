@@ -733,7 +733,8 @@ class OdooManagerMiddlewareProd extends OdooManagerMiddlewareDefinition {
     }
 
     async getFromOdoo(context, term, params={}) {
-        const endpointConfig = this.endpointMap[context];
+        const dynamicMap = (window.WMDSRegistry && window.WMDSRegistry.endpoints) || {};
+        const endpointConfig = this.endpointMap[context] || dynamicMap[context];
         if (!endpointConfig) {
             return { error: { message: `Endpoint no configurado para: ${context}` } };
         }

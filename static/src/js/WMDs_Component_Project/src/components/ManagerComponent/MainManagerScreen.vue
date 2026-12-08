@@ -7,6 +7,7 @@
     <LocationUnblocking v-else-if="store.main_manager_screen.value === 'location_unblocking'" />
     <ImportRackeoHelper v-else-if="store.main_manager_screen.value === 'rackeo_import' && store.hasFeature('rackeo_import')" />
     <OrderChannelView v-else-if="store.main_manager_screen && store.main_manager_screen.value === 'order_channel'" />
+    <component v-else-if="dynamicManagerComponent" :is="dynamicManagerComponent" />
     <div v-else class="home-screen">
         <h1>Bienvenido al WMDs Manager</h1>
         <p>Selecciona una opción del menú lateral para comenzar.</p>
@@ -30,6 +31,14 @@
           return {
               store: useGeneralStore(),
           };
+      },
+
+      computed: {
+          dynamicManagerComponent() {
+              const key = this.store.main_manager_screen && this.store.main_manager_screen.value;
+              const comps = (window.WMDSRegistry && window.WMDSRegistry.managerComponents) || {};
+              return key && comps[key] ? comps[key] : null;
+          }
       },
 
       mounted() {

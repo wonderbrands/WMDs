@@ -648,13 +648,7 @@ class BarcodeController(http.Controller):
                     for orig in move.move_orig_ids:
                         if not orig.exists():
                             continue
-                        new_qty_dispatched = (orig.qty_dispatched or 0.0) + qty
-                        orig.write({
-                            'qty_dispatched': new_qty_dispatched,
-                            'dispatched': True if new_qty_dispatched >= (orig.quantity or 0.0) else False,
-                            'on_bin': False if new_qty_dispatched >= (orig.quantity or 0.0) else orig.on_bin,
-                            'on_dock': False if new_qty_dispatched >= (orig.quantity or 0.0) else orig.on_dock,
-                        })
+                        orig._wmds_apply_dispatch_qty(qty)
                         
                         target_log = orig.picking_id or orig.batch_id
                         if target_log:

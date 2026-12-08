@@ -176,8 +176,9 @@ export default {
     computed: {
         filteredTasks() {
             const perms = this.store.role.permissions || [];
-            if (perms.includes('WMDs Manager')) return this.tasks;
-            return this.tasks.filter(t => perms.includes(t.permission));
+            const featureOk = (t) => !t.feature || this.store.hasFeature(t.feature);
+            if (perms.includes('WMDs Manager')) return this.tasks.filter(featureOk);
+            return this.tasks.filter(t => featureOk(t) && (!t.permission || perms.includes(t.permission)));
         }
     },
 
@@ -425,7 +426,8 @@ export default {
         async loadTasks() {
             const clientTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-            this.tasks = this.taskDefinitions.map(t => ({
+            const extraTasks = (window.WMDSRegistry && window.WMDSRegistry.operatorTasks) || [];
+            this.tasks = [...this.taskDefinitions, ...extraTasks].map(t => ({
                 ...t,
                 assigned: [{ key: `${t.id}-root`, label: t.label, selectable: false, children: [] }]
             }));

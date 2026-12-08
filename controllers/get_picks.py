@@ -60,7 +60,10 @@ class GetPicks(http.Controller):
             else:
                 order_clause = f"{sort_by} {sort_order}" if sort_by and sort_order else 'id desc'
 
-            fields_to_read = ["id", "name", "origin", "sale_id", "operator", "bin_id", "scheduled_date", "state", "wmds_status", "sla_date", "sla_priority_level", "sla_priority_label"]
+            has_bin_field = 'bin_id' in request.env['stock.picking']._fields
+            fields_to_read = ["id", "name", "origin", "sale_id", "operator", "scheduled_date", "state", "wmds_status", "sla_date", "sla_priority_level", "sla_priority_label"]
+            if has_bin_field:
+                fields_to_read.append("bin_id")
             
             picks_raw = request.env['stock.picking'].sudo().search_read(
                 col_domain,
@@ -289,34 +292,15 @@ class GetPicks(http.Controller):
 
             bin_data = kw.get('bin_id')
             bin_record = None
-            if bin_data:
+            if bin_data and 'bin.storage' in request.env:
                 bin_record = request.env['bin.storage'].sudo().search([('id', '=', bin_data["id"])], limit=1)
 
             for picking in target_pickings:
                 if operator_record or (operator and not operator_mail):
                     picking.operator = operator_record.id if operator_record else operator["id"]
                 
-                if bin_record:
-                    picking.bin_id = bin_record.id
-                    # Propagate to moves (essential for Full/Wholesale)
-                    picking.move_ids.write({
-                        'bin_id': bin_record.id,
-                        'on_bin': True,
-                        'on_dock': False,
-                        'dock_id': False
-                    })
-                    # Also update EI tags for ecommerce
-                    if picking.sale_id:
-                        ei_tags = request.env['sale.order.ei'].sudo().search([
-                            ('so_id', '=', picking.sale_id.id),
-                            ('dispatched', '=', False)
-                        ])
-                        ei_tags.write({
-                            'bin_id': bin_record.id,
-                            'on_bin': True,
-                            'on_dock': False,
-                            'dock_id': False
-                        })
+                if bin_record and hasattr(picking, '_wmds_assign_bin'):
+                    picking._wmds_assign_bin(bin_record)
 
                 if operation_type == "Pack" and operator_record:
                     request.env["wmds.log"].sudo().create({
@@ -328,28 +312,8 @@ class GetPicks(http.Controller):
             if batch_record:
                 if operator_record:
                     batch_record.operator = operator_record.id
-                if bin_record:
-                    batch_record.bin_id = bin_record.id
-                    # Update all moves in the batch
-                    batch_record.picking_ids.mapped('move_ids').write({
-                        'bin_id': bin_record.id,
-                        'on_bin': True,
-                        'on_dock': False,
-                        'dock_id': False
-                    })
-                    # Update EI tags for all pickings in batch
-                    so_ids = batch_record.picking_ids.mapped('sale_id.id')
-                    if so_ids:
-                        ei_tags = request.env['sale.order.ei'].sudo().search([
-                            ('so_id', 'in', so_ids),
-                            ('dispatched', '=', False)
-                        ])
-                        ei_tags.write({
-                            'bin_id': bin_record.id,
-                            'on_bin': True,
-                            'on_dock': False,
-                            'dock_id': False
-                        })
+                if bin_record and hasattr(batch_record, '_wmds_assign_bin'):
+                    batch_record._wmds_assign_bin(bin_record)
 
             if batch_record and operation_type == "Pack" and operator_record:
                 request.env["wmds.log"].sudo().create({
@@ -401,7 +365,10 @@ class GetPicks(http.Controller):
             else:
                 order_clause = f"{sort_by} {sort_order}" if sort_by and sort_order else 'id desc'
 
-            fields_to_read = ["id", "name", "origin", "sale_id", "operator", "bin_id", "scheduled_date", "state", "wmds_status", "sla_date", "sla_priority_level", "sla_priority_label"]
+            has_bin_field = 'bin_id' in request.env['stock.picking']._fields
+            fields_to_read = ["id", "name", "origin", "sale_id", "operator", "scheduled_date", "state", "wmds_status", "sla_date", "sla_priority_level", "sla_priority_label"]
+            if has_bin_field:
+                fields_to_read.append("bin_id")
             
             picks_raw = request.env['stock.picking'].sudo().search_read(
                 col_domain,
@@ -559,7 +526,7 @@ class GetPicks(http.Controller):
                 "pick_type": batch.pick_type,
                 "state": batch.state,
                 "operator": {"id": batch.operator.id, "name": batch.operator.name} if batch.operator else None,
-                "bin": {"id": batch.bin_id.id, "name": batch.bin_id.name} if batch.bin_id else None,
+                "bin": {"id": batch.bin_id.id, "name": batch.bin_id.name} if getattr(batch, 'bin_id', False) else None,
                 "packer": packer_data,
                 "picks": picks_data,
                 "logs": logs_data
@@ -616,6 +583,9 @@ class GetPicks(http.Controller):
             pick_id = kw.get('pick_id')
             is_batch = kw.get('is_batch')
             
+            if 'on_bin' not in request.env['stock.move']._fields:
+                return {"assigned": False}
+
             domain = [('on_bin', '=', True)]
             
             if is_batch:
@@ -734,7 +704,7 @@ class GetPicks(http.Controller):
                         "id": b.operator.id,
                         "email": b.operator.login
                     },
-                    "bin_id": None if not b.bin_id else {
+                    "bin_id": None if not getattr(b, 'bin_id', False) else {
                         "name": b.bin_id.name,
                         "id": b.bin_id.id
                     },

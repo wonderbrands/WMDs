@@ -374,7 +374,7 @@ export default {
                     }
                     
                     // Abrir siempre la previsualización del PDF en una nueva pestaña
-                    const pdfUrl = window.location.origin + `/report/pdf/wmds.report_dispatch_sheet_document/${response.session_id}`;
+                    const pdfUrl = window.location.origin + `/report/pdf/wmds_dispatch.report_dispatch_sheet_document/${response.session_id}`;
                     window.open(pdfUrl, '_blank');
                 } else {
                     this.store.toast.add({ severity: 'error', summary: 'Error de impresión', detail: response?.error || 'No se pudo generar la acción de impresión.', life: 4000 });

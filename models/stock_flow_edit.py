@@ -48,7 +48,6 @@ class StockWMDS(models.Model):
     _inherit = 'stock.picking'
 
     operator = fields.Many2one('res.users', 'Operator')
-    bin_id = fields.Many2one('bin.storage', string='BIN')
     wmds_status = fields.Many2one('wmds.stock.status', 'WMDS Status', readonly=True)
     wmds_log = fields.One2many('wmds.log', 'pick', string='WMDS Log', readonly=True)
     picking_type_id_name = fields.Char(related='picking_type_id.name', string='Operation Type Name', store=False)
@@ -289,24 +288,8 @@ class StockWMDS(models.Model):
                     'user': self.env.user.id,
                 })
 
-        if 'bin_id' in vals:
-            for record in self:
-                new_bin_id = vals.get('bin_id')
-                if new_bin_id:
-                    bin_record = self.env['bin.storage'].sudo().browse(new_bin_id)
-                    # Propagate to moves
-                    record.move_ids.write({
-                        'bin_id': new_bin_id,
-                        'on_bin': True
-                    })
-                    self.env['wmds.log'].sudo().create({
-                        'pick': record.id,
-                        'log': f"BIN asignado manualmente: {bin_record.name}",
-                        'user': self.env.user.id,
-                    })
-
         res = super(StockWMDS, self).write(vals)
-        if any(k in vals for k in ('state', 'operator', 'bin_id', 'batch_id')):
+        if any(k in vals for k in ('state', 'operator', 'batch_id')):
             for record in self:
                 record._eval_wmds_status()
         return res
@@ -367,7 +350,6 @@ class BatchWMDS(models.Model):
     _inherit = 'stock.picking.batch'
 
     operator = fields.Many2one('res.users', 'Operator')
-    bin_id = fields.Many2one('bin.storage', string='BIN')
     wmds_status = fields.Many2one('wmds.stock.status', string='WMDS Status', readonly=True)
     wmds_log = fields.One2many('wmds.log', 'batch_pick', string='WMDS Log', readonly=True)
     pick_type = fields.Selection(selection = [
@@ -481,23 +463,6 @@ class BatchWMDS(models.Model):
                     'log': msg,
                     'user': self.env.user.id,
                 })
-
-        if 'bin_id' in vals:
-            for record in self:
-                new_bin_id = vals.get('bin_id')
-                if new_bin_id:
-                    bin_record = self.env['bin.storage'].sudo().browse(new_bin_id)
-                    # Propagate to pickings and moves
-                    record.picking_ids.write({'bin_id': new_bin_id})
-                    record.picking_ids.mapped('move_ids').write({
-                        'bin_id': new_bin_id,
-                        'on_bin': True
-                    })
-                    self.env['wmds.log'].sudo().create({
-                        'batch_pick': record.id,
-                        'log': f"BIN asignado manualmente al lote: {bin_record.name}",
-                        'user': self.env.user.id,
-                    })
 
         return super(BatchWMDS, self).write(vals)
 

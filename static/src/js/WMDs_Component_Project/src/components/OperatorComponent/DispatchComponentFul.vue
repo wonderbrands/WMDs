@@ -355,7 +355,7 @@ export default {
                         }
                     }
                     n && (await n.doAction(e.action));
-                    const o = window.location.origin + `/report/pdf/wmds.report_dispatch_sheet_document/${e.session_id}`;
+                    const o = window.location.origin + `/report/pdf/wmds_dispatch.report_dispatch_sheet_document/${e.session_id}`;
                     window.open(o, "_blank");
                     if (toast) {
                         toast.add({

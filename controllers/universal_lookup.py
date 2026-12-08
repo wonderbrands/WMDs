@@ -155,104 +155,108 @@ class UniversalLookupController(http.Controller):
             }
 
         # 3. Intentar BIN (bin.storage)
-        bin_env = request.env['bin.storage'].sudo()
-        bin_record = False
-        for term in search_terms:
-            bin_record = bin_env.search([('name', '=', term)], limit=1)
+        if 'bin.storage' in request.env:
+            bin_env = request.env['bin.storage'].sudo()
+            bin_record = False
+            for term in search_terms:
+                bin_record = bin_env.search([('name', '=', term)], limit=1)
+                if bin_record:
+                    break
+
             if bin_record:
-                break
+                packages = []
+                for ei in bin_record.ei:
+                    info = ei._wmds_get_staging_info()
+                    st = "Despachado" if ei.dispatched else ("En Dock" if info.get('on_dock') else ("En Bin" if info.get('on_bin') else "Pendiente"))
+                    packages.append({
+                        "id": ei.id,
+                        "name": ei.display_name_custom or ei.name or '',
+                        "so_name": ei.so_id.name if ei.so_id else '',
+                        "status": st,
+                        "carrier": ei.carrier_name if hasattr(ei, 'carrier_name') else ''
+                    })
 
-        if bin_record:
-            packages = []
-            for ei in bin_record.ei:
-                st = "Despachado" if ei.dispatched else ("En Dock" if ei.on_dock else ("En Bin" if ei.on_bin else "Pendiente"))
-                packages.append({
-                    "id": ei.id,
-                    "name": ei.display_name_custom or ei.name or '',
-                    "so_name": ei.so_id.name if ei.so_id else '',
-                    "status": st,
-                    "carrier": ei.carrier_name if hasattr(ei, 'carrier_name') else ''
-                })
+                moves = []
+                for m in bin_record.moves:
+                    moves.append({
+                        "id": m.id,
+                        "product_id": m.product_id.id,
+                        "product_name": m.product_id.display_name,
+                        "default_code": m.product_id.default_code or '',
+                        "image_url": f"/web/image/product.product/{m.product_id.id}/image_128",
+                        "demand_qty": m.product_uom_qty,
+                        "done_qty": m.quantity,
+                        "picking_name": m.picking_id.name if m.picking_id else '',
+                        "state": m.state
+                    })
 
-            moves = []
-            for m in bin_record.moves:
-                moves.append({
-                    "id": m.id,
-                    "product_id": m.product_id.id,
-                    "product_name": m.product_id.display_name,
-                    "default_code": m.product_id.default_code or '',
-                    "image_url": f"/web/image/product.product/{m.product_id.id}/image_128",
-                    "demand_qty": m.product_uom_qty,
-                    "done_qty": m.quantity,
-                    "picking_name": m.picking_id.name if m.picking_id else '',
-                    "state": m.state
-                })
-
-            return {
-                "status": "success",
-                "type": "bin",
-                "data": {
-                    "id": bin_record.id,
-                    "name": bin_record.name,
-                    "state": bin_record.state,
-                    "state_label": "Disponible" if bin_record.state == 'available' else "Bloqueado",
-                    "carrier": bin_record.carrier_id.name if bin_record.carrier_id else '',
-                    "origin_doc": bin_record.origin_doc or '',
-                    "packages_count": len(packages),
-                    "packages": packages,
-                    "moves_count": len(moves),
-                    "moves": moves
+                return {
+                    "status": "success",
+                    "type": "bin",
+                    "data": {
+                        "id": bin_record.id,
+                        "name": bin_record.name,
+                        "state": bin_record.state,
+                        "state_label": "Disponible" if bin_record.state == 'available' else "Bloqueado",
+                        "carrier": bin_record.carrier_id.name if bin_record.carrier_id else '',
+                        "origin_doc": bin_record.origin_doc or '',
+                        "packages_count": len(packages),
+                        "packages": packages,
+                        "moves_count": len(moves),
+                        "moves": moves
+                    }
                 }
-            }
 
         # 4. Intentar DOCK (dock.storage)
-        dock_env = request.env['dock.storage'].sudo()
-        dock_record = False
-        for term in search_terms:
-            dock_record = dock_env.search([('name', '=', term)], limit=1)
+        if 'dock.storage' in request.env:
+            dock_env = request.env['dock.storage'].sudo()
+            dock_record = False
+            for term in search_terms:
+                dock_record = dock_env.search([('name', '=', term)], limit=1)
+                if dock_record:
+                    break
+
             if dock_record:
-                break
+                packages = []
+                for ei in dock_record.ei:
+                    info = ei._wmds_get_staging_info()
+                    st = "Despachado" if ei.dispatched else ("En Dock" if info.get('on_dock') else ("En Bin" if info.get('on_bin') else "Pendiente"))
+                    packages.append({
+                        "id": ei.id,
+                        "name": ei.display_name_custom or ei.name or '',
+                        "so_name": ei.so_id.name if ei.so_id else '',
+                        "status": st,
+                        "carrier": ei.carrier_name if hasattr(ei, 'carrier_name') else ''
+                    })
 
-        if dock_record:
-            packages = []
-            for ei in dock_record.ei:
-                st = "Despachado" if ei.dispatched else ("En Dock" if ei.on_dock else ("En Bin" if ei.on_bin else "Pendiente"))
-                packages.append({
-                    "id": ei.id,
-                    "name": ei.display_name_custom or ei.name or '',
-                    "so_name": ei.so_id.name if ei.so_id else '',
-                    "status": st,
-                    "carrier": ei.carrier_name if hasattr(ei, 'carrier_name') else ''
-                })
+                moves = []
+                for m in dock_record.moves:
+                    moves.append({
+                        "id": m.id,
+                        "product_id": m.product_id.id,
+                        "product_name": m.product_id.display_name,
+                        "default_code": m.product_id.default_code or '',
+                        "image_url": f"/web/image/product.product/{m.product_id.id}/image_128",
+                        "demand_qty": m.product_uom_qty,
+                        "done_qty": m.quantity,
+                        "picking_name": m.picking_id.name if m.picking_id else '',
+                        "state": m.state
+                    })
 
-            moves = []
-            for m in dock_record.moves:
-                moves.append({
-                    "id": m.id,
-                    "product_id": m.product_id.id,
-                    "product_name": m.product_id.display_name,
-                    "default_code": m.product_id.default_code or '',
-                    "image_url": f"/web/image/product.product/{m.product_id.id}/image_128",
-                    "demand_qty": m.product_uom_qty,
-                    "done_qty": m.quantity,
-                    "picking_name": m.picking_id.name if m.picking_id else '',
-                    "state": m.state
-                })
-
-            return {
-                "status": "success",
-                "type": "dock",
-                "data": {
-                    "id": dock_record.id,
-                    "name": dock_record.name,
-                    "state": dock_record.state,
-                    "state_label": "Disponible" if dock_record.state == 'available' else "Bloqueado",
-                    "packages_count": len(packages),
-                    "packages": packages,
-                    "moves_count": len(moves),
-                    "moves": moves
+                return {
+                    "status": "success",
+                    "type": "dock",
+                    "data": {
+                        "id": dock_record.id,
+                        "name": dock_record.name,
+                        "state": dock_record.state,
+                        "state_label": "Disponible" if dock_record.state == 'available' else "Bloqueado",
+                        "packages_count": len(packages),
+                        "packages": packages,
+                        "moves_count": len(moves),
+                        "moves": moves
+                    }
                 }
-            }
 
         # 5. No encontrado
         return {

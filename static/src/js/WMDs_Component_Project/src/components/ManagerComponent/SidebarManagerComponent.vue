@@ -11,18 +11,18 @@
                         :class="{'selected_option': selected == option}"
                         :disabled="selected == option"
                     >
-                        {{ store.available_main_manager_screens[option].title }}
+                        {{ allScreens[option].title }}
                     </Button>
 
                     <Button v-else 
                         @click="deploySubMenu(option)"
                         :class="{'active_submenu': deployed_submenus.includes(option)}"
                     >
-                        {{ store.available_main_manager_screens[option].title }}
+                        {{ allScreens[option].title }}
                     </Button>
 
                     <template v-if="deployed_submenus.includes(option)">
-                        <Button v-for="child in store.available_main_manager_screens[option].children" 
+                        <Button v-for="child in allScreens[option].children" 
                             :key="child.screen"
                             @click="selectScreen(child.screen)"
                             class="submenu_child"
@@ -60,9 +60,13 @@
             }
         },
         computed: {
+            allScreens() {
+                const dynamic = (window.WMDSRegistry && window.WMDSRegistry.managerScreens) || {};
+                return { ...this.store.available_main_manager_screens, ...dynamic };
+            },
             // Una pantalla con `feature` solo se muestra si su complemento está instalado.
             visibleOptions() {
-                const screens = this.store.available_main_manager_screens;
+                const screens = this.allScreens;
                 return Object.keys(screens).filter(option => !screens[option].feature || this.store.hasFeature(screens[option].feature));
             }
         },
@@ -76,7 +80,11 @@
             },
             selectScreen(screen){
                 this.selected = screen
-                this.store.setMainManagerScreen(screen)
+                if (this.store.available_main_manager_screens[screen]) {
+                    this.store.setMainManagerScreen(screen);
+                } else if (this.allScreens[screen]) {
+                    this.store.main_manager_screen = this.allScreens[screen];
+                }
             }
         },
         components: {

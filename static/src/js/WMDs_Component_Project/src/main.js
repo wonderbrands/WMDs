@@ -1,3 +1,4 @@
+import * as Vue from 'vue'
 import { createApp } from 'vue'
 import PrimeVue from 'primevue/config'
 import { createPinia } from 'pinia'
@@ -7,6 +8,11 @@ import App from './App.vue'
 import QrScanner from 'qr-scanner'
 import Quagga from 'quagga';
 import ToastService from 'primevue/toastservice';
+import registry from './registry';
+import { useGeneralStore } from './store/index';
+
+window.WMDSVue = Vue;
+window.WMDSStore = { useGeneralStore };
 
 QrScanner.WORKER_PATH = null
 window.QrScanner = QrScanner
@@ -56,6 +62,14 @@ window.mountWMDSApp = function (selector = '#wmds-app') {
             }
         }
     })
+
+    registry._app = app;
+    for (const [key, comp] of Object.entries(registry.screens)) {
+        app.component(key, comp);
+    }
+    for (const [key, comp] of Object.entries(registry.managerComponents)) {
+        app.component(`mgr_${key}`, comp);
+    }
 
     app.mount(selector)
 

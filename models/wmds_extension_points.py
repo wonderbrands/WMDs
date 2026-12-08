@@ -8,7 +8,7 @@ WMDs se comporta exactamente igual que sin ellos.
 
 Al sobrescribir, combinar siempre con `super()` para no anular a otros complementos.
 """
-from odoo import models
+from odoo import api, fields, models
 
 
 class SaleOrderEIExtensionPoints(models.Model):
@@ -45,6 +45,54 @@ class SaleOrderEIExtensionPoints(models.Model):
         """
         return {}
 
+    def _wmds_get_staging_info(self):
+        """Devuelve estado de staging (bin/dock) de la EI. Sobrescrito por wmds_bin/wmds_dock."""
+        self.ensure_one()
+        return {
+            'on_bin': False,
+            'bin_id': False,
+            'bin_name': False,
+            'on_dock': False,
+            'dock_id': False,
+            'dock_name': False,
+        }
+
+    def _wmds_clear_staging(self, reason=False):
+        """Limpia referencias de bin/dock en la EI (ej. al cancelar SO o despachar)."""
+        return None
+
+
+class StockMoveExtensionPoints(models.Model):
+    _inherit = "stock.move"
+
+    def _wmds_compute_logistics_state(self):
+        """Calcula el estado logístico WMDS base; extendido por bin/dock/dispatch."""
+        self.ensure_one()
+        return 'dispatched' if getattr(self, 'dispatched', False) else 'in_stock'
+
+    def _wmds_get_staging_info(self):
+        """Devuelve estado de staging (bin/dock) del move."""
+        self.ensure_one()
+        return {
+            'on_bin': False,
+            'bin_id': False,
+            'bin_name': False,
+            'on_dock': False,
+            'dock_id': False,
+            'dock_name': False,
+        }
+
+    def _wmds_clear_staging(self):
+        """Limpia referencias de bin/dock del move."""
+        return None
+
+    def _wmds_apply_dispatch_qty(self, qty):
+        """Registra cantidad despachada (DFUL); extendido por wmds_dispatch/bin/dock."""
+        for move in self:
+            if qty >= (move.quantity or 0.0):
+                move.dispatched = True
+        return None
+
 
 class SaleOrderExtensionPoints(models.Model):
     _inherit = "sale.order"
@@ -55,30 +103,9 @@ class SaleOrderExtensionPoints(models.Model):
         self.ensure_one()
         return False
 
-
-class WmdsDispatchSessionExtensionPoints(models.Model):
-    _inherit = "wmds.dispatch.session"
-
-    def _wmds_after_line_removed(self, ei_name, so_name, cancelled_removal=False, operator=None):
-        """Después de quitar una línea de la sesión (`remove_dispatch_session_line`)."""
+    def _wmds_release_staging_on_cancel(self):
+        """Libera EIs/moves de BIN o DOCK al cancelar la SO. Sobrescrito por wmds_bin/wmds_dock."""
         return None
-
-    def _wmds_on_session_released(self, lines):
-        """Las líneas de la sesión se liberan sin despacharse: sesión limpiada
-        (`clear_dispatch_session`, antes de borrar las líneas) o cancelada
-        (`cancel_dispatch_session`, después de cancelarla)."""
-        return None
-
-
-class WmdsDispatchSessionLineExtensionPoints(models.Model):
-    _inherit = "wmds.dispatch.session.line"
-
-    def _wmds_extra_values(self):
-        """Datos extra por línea para `get_dispatch_session`.
-
-        :return: {line.id: dict} con lo que se agrega a cada línea de la respuesta.
-        """
-        return {line.id: {} for line in self}
 
 
 class WmdsFeatures(models.AbstractModel):

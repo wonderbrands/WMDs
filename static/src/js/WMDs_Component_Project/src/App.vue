@@ -126,6 +126,9 @@ export default {
         manager_screen: 'ManagerComponent',
         operator_screen: 'OperatorComponent'
       }
+      if (window.WMDSRegistry && window.WMDSRegistry.screens[this.store.current_screen]) {
+        return window.WMDSRegistry.screens[this.store.current_screen];
+      }
       return screens[this.store.current_screen] || this.store.current_screen;
     }
   },
