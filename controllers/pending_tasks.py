@@ -66,7 +66,16 @@ class PendingTasks(http.Controller):
                     search_domain.append(('operator.login', '=', email))
 
                 pending_tasks = env['stock.picking'].sudo().search(search_domain, order='scheduled_date desc, id desc', limit=60)
-            
+
+            # pack: buscar todas las ventas en una sola consulta (antes era una por pedido).
+            # setdefault conserva la primera por el _order de sale.order, igual que search(limit=1)
+            sales_by_name = {}
+            if task == "pack":
+                origins = list({o for o in pending_tasks.mapped('origin') if o})
+                if origins:
+                    for sale in env['sale.order'].sudo().search([('name', 'in', origins)]):
+                        sales_by_name.setdefault(sale.name, sale)
+
             result = []
             for record in pending_tasks:
                 batch_name = None
@@ -85,9 +94,7 @@ class PendingTasks(http.Controller):
                 # manage if the movement is a pack
                 # if so, get the pick and get the batch it was part of 
                 if task == "pack":
-                    sale = env['sale.order'].sudo().search([
-                        ('name', '=', source_doc),
-                    ], limit=1)
+                    sale = sales_by_name.get(source_doc)
                     if sale:
                         carrier = sale.data_carrier_selection_relational.name
                         pick = sale.picking_ids.filtered(lambda p: "PICK" in p.name)
