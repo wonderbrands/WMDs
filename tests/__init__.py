@@ -8,3 +8,5 @@ from . import test_bin_dock_operations
 
 from . import test_settings
 from . import test_features
+from . import test_dest_location_scan_lock
+from . import test_dispatch_dock_validation

@@ -414,7 +414,8 @@ class ScanQueueWorker {
      */
     async processDispatchEi(item) {
         const valRes = await this.store.callOdooSilent("validate_attachment_guide", "", {
-            attachment_id: item.barcode
+            attachment_id: item.barcode,
+            purpose: 'dispatch'
         });
 
         if (valRes && valRes.error && valRes.error.is_network_error) {
@@ -434,10 +435,10 @@ class ScanQueueWorker {
             // porque la retención depende de las guías en sesión; el operador decide en el modal.
             if (valRes.cancel_hold) {
                 const sessionRes = await this.saveDispatchSessionLine(item, valRes);
-                if (!sessionRes || sessionRes.carrier_mismatch || !sessionRes.ok) {
+                if (!sessionRes || sessionRes.carrier_mismatch || sessionRes.dock_blocked || !sessionRes.ok) {
                     return {
                         ok: false,
-                        error: (sessionRes && (sessionRes.mismatch_message || sessionRes.error)) || 'Error guardando línea de sesión en Odoo',
+                        error: (sessionRes && (sessionRes.dock_message || sessionRes.mismatch_message || sessionRes.message || sessionRes.error)) || 'Error guardando línea de sesión en Odoo',
                         data: sessionRes
                     };
                 }
@@ -457,7 +458,31 @@ class ScanQueueWorker {
             };
         }
 
+        // Bloqueo estricto sin DOCK solo para pedidos drop
+        const requiresDock = valRes.requires_dock !== false;
+        const eiState = valRes.state || {};
+        if (requiresDock && (!eiState.on_dock || !eiState.dock_name)) {
+            const currentLocation = valRes.location_label || (
+                eiState.on_bin
+                    ? `BIN ${eiState.bin_name || 'sin asignar'}`
+                    : 'Mesa de empaque / Sin BIN ni DOCK'
+            );
+            return {
+                ok: false,
+                error: `Paquete ${item.barcode} bloqueado: no está en DOCK (ubicación actual: ${currentLocation}). Debe pasar por BIN y DOCK antes de despachar.`,
+                data: { ...valRes, dock_blocked: true, current_location: currentLocation }
+            };
+        }
+
         const sessionRes = await this.saveDispatchSessionLine(item, valRes);
+
+        if (sessionRes && sessionRes.dock_blocked) {
+            return {
+                ok: false,
+                error: sessionRes.dock_message || sessionRes.message || 'Paquete bloqueado: no está en DOCK.',
+                data: sessionRes
+            };
+        }
 
         if (sessionRes && sessionRes.carrier_mismatch) {
             return {
@@ -470,7 +495,7 @@ class ScanQueueWorker {
         if (!sessionRes || !sessionRes.ok) {
             return {
                 ok: false,
-                error: (sessionRes && sessionRes.error) || 'Error guardando línea de sesión en Odoo',
+                error: (sessionRes && (sessionRes.message || sessionRes.error)) || 'Error guardando línea de sesión en Odoo',
                 data: sessionRes
             };
         }

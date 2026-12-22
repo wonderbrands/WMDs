@@ -281,6 +281,18 @@ class BarcodeController(http.Controller):
             if not line.exists():
                 return {"status": "error", "message": "Línea no encontrada."}
 
+            picking = line.picking_id or (line.batch_id.picking_ids[:1] if line.batch_id else False)
+            if line.state == 'cancel' or (picking and picking.state == 'cancel'):
+                return {
+                    "status": "error",
+                    "message": "No se puede cambiar la ubicación destino: la operación ya fue cancelada."
+                }
+            if line.state == 'done' or (picking and picking.state == 'done'):
+                return {
+                    "status": "error",
+                    "message": "No se puede cambiar la ubicación destino: la operación ya fue validada."
+                }
+
             # Find the scanned location
             scanned_location = request.env['stock.location'].sudo().search([
                 ('barcode', '=', barcode)

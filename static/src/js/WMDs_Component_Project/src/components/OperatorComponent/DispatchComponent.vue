@@ -62,6 +62,15 @@
                     <Button icon="fa fa-times" class="p-button-text p-button-sm session-banner-close" @click="sessionRecovered = false" />
                 </div>
 
+                <!-- Queued worker failure banner -->
+                <div v-if="queuedTaskAlert" class="session-banner" style="background: #fdecea; color: #b71c1c; border: 1px solid #f5c6cb; justify-content: space-between;">
+                    <span>
+                        <i class="fa fa-exclamation-triangle"></i>
+                        <strong> {{ queuedTaskAlert.title }}:</strong> {{ queuedTaskAlert.message }}
+                    </span>
+                    <Button icon="fa fa-times" class="p-button-text p-button-sm session-banner-close" @click="queuedTaskAlert = null" />
+                </div>
+
                 <!-- Carrier indicator -->
                 <div class="carrier-indicator flex justify-content-between align-items-center">
                     <div>
@@ -411,6 +420,8 @@ export default {
             showBufferErrorDialog: false,
             bufferErrorsList: [],
             onProceedErrorAction: null,
+            queuedTaskAlert: null,
+            queuedTaskPollTimer: null,
 
             // ── Carrier ──
             carrierList: [],
@@ -542,6 +553,7 @@ export default {
 
         await this.fetchCarrierList();
         await this.recoverSession();
+        await this.checkRecentFailedDispatchTasks();
 
         setTimeout(() => {
             this.ready = true;
@@ -557,6 +569,10 @@ export default {
         if (this.unsubscribeQueue) {
             this.unsubscribeQueue();
             this.unsubscribeQueue = null;
+        }
+        if (this.queuedTaskPollTimer) {
+            clearTimeout(this.queuedTaskPollTimer);
+            this.queuedTaskPollTimer = null;
         }
     },
     methods: {
@@ -637,11 +653,12 @@ export default {
                     }
                 }
                 if (this.$toast) {
+                    const isDockBlocked = !!(resp && resp.dock_blocked);
                     this.$toast.add({
                         severity: 'error',
-                        summary: 'Error en escaneo',
+                        summary: isDockBlocked ? 'Bloqueado: Paquete sin DOCK' : 'Error en escaneo',
                         detail: `[${queuedItem.barcode}]: ${error}`,
-                        life: 5000
+                        life: isDockBlocked ? 8000 : 5000
                     });
                 }
             }
@@ -758,6 +775,21 @@ export default {
                     dispatched_count: orderData.dispatched_count || 0,
                     carrier_id: this.sessionCarrierId,
                 });
+
+                // DOCK bloqueado — rechazado por el backend
+                if (response && response.dock_blocked) {
+                    const idx = this.so.findIndex(o => o.name === orderData.name);
+                    if (idx !== -1) this.so.splice(idx, 1);
+                    if (this.$toast) {
+                        this.$toast.add({
+                            severity: 'error',
+                            summary: 'Bloqueado: Paquete sin DOCK',
+                            detail: response.dock_message || response.message,
+                            life: 8000
+                        });
+                    }
+                    return;
+                }
 
                 // Carrier mismatch — rechazado por el backend
                 if (response && response.carrier_mismatch) {
@@ -1058,6 +1090,9 @@ export default {
                                 life: 8000
                             });
                         }
+                        if (response.queued_task_id) {
+                            this.watchQueuedTask(response.queued_task_id);
+                        }
                     } else if (response.warning) {
                         this.$toast.add({ 
                             severity: 'warn', 
@@ -1104,6 +1139,61 @@ export default {
             } finally {
                 this.dispatching = false;
             }
+        },
+
+        async checkRecentFailedDispatchTasks() {
+            try {
+                if (!this.store.role?.email) return;
+                const res = await this.store.callOdooSilent("get_queued_task_status", "", {
+                    operator_login: this.store.role.email,
+                });
+                if (res && res.ok && Array.isArray(res.failed_tasks) && res.failed_tasks.length > 0) {
+                    const latest = res.failed_tasks[0];
+                    const firstLine = (latest.error_message || '').split('\n').find(l => l.trim()) || 'Revisa Panel de Errores (Cola).';
+                    this.queuedTaskAlert = {
+                        title: `Despacho en cola #${latest.id} con errores`,
+                        message: firstLine,
+                    };
+                }
+            } catch (e) {
+                console.warn("No se pudo verificar tareas encoladas recientes:", e);
+            }
+        },
+
+        watchQueuedTask(taskId, attempt = 0) {
+            if (this.queuedTaskPollTimer) {
+                clearTimeout(this.queuedTaskPollTimer);
+                this.queuedTaskPollTimer = null;
+            }
+            if (!taskId || attempt >= 15) return;
+            this.queuedTaskPollTimer = setTimeout(async () => {
+                try {
+                    const res = await this.store.callOdooSilent("get_queued_task_status", "", { task_id: taskId });
+                    if (!res || !res.ok || !res.task) return;
+                    const { status, error_message, has_errors } = res.task;
+                    if (has_errors) {
+                        const firstLine = (error_message || '').split('\n').find(l => l.trim()) || 'Revisa Panel de Errores (Cola).';
+                        this.queuedTaskAlert = {
+                            title: `Error en despacho en cola #${taskId}`,
+                            message: firstLine,
+                        };
+                        if (this.$toast) {
+                            this.$toast.add({
+                                severity: 'error',
+                                summary: `Error en despacho en cola #${taskId}`,
+                                detail: firstLine,
+                                life: 15000,
+                            });
+                        }
+                        return;
+                    }
+                    if (status === 'pending' || status === 'running') {
+                        this.watchQueuedTask(taskId, attempt + 1);
+                    }
+                } catch (e) {
+                    console.warn("Error consultando estado de tarea encolada:", e);
+                }
+            }, 4000);
         },
 
         generatePrintDataFromLocal() {

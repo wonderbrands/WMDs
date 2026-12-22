@@ -166,6 +166,44 @@ class SaleOrderEIWMDS(models.Model):
     dock_id = fields.Many2one("dock.storage", string="DOCK Actual", tracking=True)
     dispatched = fields.Boolean(string="Entregado a paquetería", default=False)
 
+    def _wmds_get_order_flow_type(self):
+        self.ensure_one()
+        if self.so_id:
+            return self.so_id._wmds_get_order_flow_type()
+        return 'drop'
+
+    def _wmds_requires_dock_for_dispatch(self):
+        self.ensure_one()
+        if not self.so_id:
+            return True
+        return self.so_id._wmds_requires_dock_for_dispatch()
+
+    def _wmds_is_ready_in_dock(self):
+        self.ensure_one()
+        return bool(self.on_dock and self.dock_id)
+
+    def _wmds_get_current_location_label(self):
+        self.ensure_one()
+        if self.dispatched:
+            return "Ya despachado"
+        if self.on_dock and self.dock_id:
+            return f"DOCK {self.dock_id.name}"
+        if self.on_dock:
+            return "DOCK sin asignar (DOCK N/A)"
+        if self.on_bin and self.bin_id:
+            return f"BIN {self.bin_id.name}"
+        if self.on_bin:
+            return "BIN sin asignar"
+        return "Mesa de empaque / Sin BIN ni DOCK"
+
+    def _wmds_dock_block_message(self):
+        self.ensure_one()
+        return (
+            f"Paquete {self.display_name_custom} no está en DOCK "
+            f"(ubicación actual: {self._wmds_get_current_location_label()}). "
+            f"Debe pasar por BIN y DOCK antes de despachar."
+        )
+
     @api.model_create_multi
     def create(self, vals_list):
         bypass_list = []

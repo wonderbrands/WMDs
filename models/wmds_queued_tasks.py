@@ -184,6 +184,7 @@ class WmdsQueuedTasks(models.Model):
                         'date_processed': fields.Datetime.now(),
                         'error_message': error_summary
                     })
+                    self._notify_dispatch_failure(error_summary)
                 else:
                     self.write({
                         'status': 'completed',
@@ -199,6 +200,8 @@ class WmdsQueuedTasks(models.Model):
                 'date_processed': fields.Datetime.now(),
                 'error_message': error_text
             })
+            if self.task_type == 'dispatch_package':
+                self._notify_dispatch_failure(error_text)
         finally:
             self.env.cr.commit()
 
@@ -221,6 +224,30 @@ class WmdsQueuedTasks(models.Model):
             if not dock_storage:
                 raise UserError("Bin o Dock no existe")
             bin_storage._wmds_move_to_dock(dock_storage, params.get("operator"), params.get("selected_packages", []))
+
+    def _notify_dispatch_failure(self, summary):
+        """Hace visibles los fallos del worker de despacho en logs y bus de notificaciones."""
+        self.ensure_one()
+        _logger.error(
+            "Despacho en cola #%s (%s) finalizó con errores para operador '%s':\n%s",
+            self.id, self.status, self.operator_login, summary or ''
+        )
+        try:
+            operator = self.env['res.users'].sudo().search([('login', '=', self.operator_login)], limit=1)
+            if operator and operator.partner_id and 'bus.bus' in self.env:
+                first_line = (summary or '').splitlines()[0] if summary else 'Revisa el Panel de Errores (Cola).'
+                self.env['bus.bus'].sudo()._sendone(
+                    operator.partner_id,
+                    'simple_notification',
+                    {
+                        'title': f'Error en Despacho en Cola #{self.id}',
+                        'message': f'Algunos paquetes no pudieron despacharse: {first_line}',
+                        'type': 'danger',
+                        'sticky': True,
+                    },
+                )
+        except Exception as bus_err:
+            _logger.warning(f"No se pudo enviar notificación bus para tarea #{self.id}: {bus_err}")
 
     def _update_progress(self, progress_msg):
         self.write({
@@ -313,52 +340,14 @@ class WmdsQueuedTasks(models.Model):
             now_str = fields.Datetime.now().strftime('%Y-%m-%d %H:%M:%S')
             pack_id = self._normalize_barcode(pack_id_raw)
 
-            # Obtener de forma instantánea en memoria
+            # Obtener de forma instantánea en memoria (NO auto-crear EI faltantes en el worker)
             tag = tag_by_name.get(pack_id) or tag_by_name.get(pack_id_raw)
 
-            # Si no existe la etiqueta en DB, pero corresponde a una orden de venta real (ej. se saltaron BIN):
-            if not tag and '/' in pack_id:
-                try:
-                    so_name_cand, seq_cand_str = pack_id.split('/', 1)
-                    if seq_cand_str.isdigit():
-                        seq_cand = int(seq_cand_str)
-                        cand_so = self.env['sale.order'].sudo().search([('name', '=', so_name_cand)], limit=1)
-                        if cand_so and cand_so.state not in ('draft', 'cancel'):
-                            tag = self.env['sale.order.ei'].sudo().search([
-                                ('so_id', '=', cand_so.id),
-                                ('sequence_number', '=', seq_cand)
-                            ], limit=1)
-                            if not tag:
-                                with self.env.cr.savepoint():
-                                    vals = {
-                                        'so_id': cand_so.id,
-                                        'sequence_number': seq_cand,
-                                        'dispatched': True,
-                                        'on_dock': False,
-                                        'dock_id': False,
-                                    }
-                                    if 'dispatch_status' in self.env['sale.order.ei']._fields:
-                                        vals['dispatch_status'] = 'success'
-                                    tag = self.env['sale.order.ei'].sudo().create(vals)
-                                self.env.cr.commit()
-                                _logger.info(f"Auto-creada etiqueta EI {pack_id} en despacho para SO {cand_so.name}")
-                            tag_by_name[pack_id] = tag
-                            tag_by_name[pack_id_raw] = tag
-                            if cand_so.id not in so_pick_picking:
-                                pick_p = self.env['stock.picking'].sudo().search([
-                                    ('sale_id', '=', cand_so.id),
-                                    ('state', 'in', ['assigned', 'done']),
-                                    ('picking_type_id.name', 'ilike', 'Pick')
-                                ], order='date_done desc', limit=1)
-                                if pick_p:
-                                    so_pick_picking[cand_so.id] = pick_p
-                except Exception as auto_ei_err:
-                    _logger.warning(f"No se pudo auto-crear EI para {pack_id}: {auto_ei_err}")
-
             if not tag:
-                err_msg = f"Paquete {pack_id}: No se encontró la etiqueta sale.order.ei en el sistema."
+                err_msg = f"Paquete {pack_id}: No existe etiqueta registrada en el sistema (sin BIN/DOCK). No se puede despachar."
+                _logger.error(err_msg)
                 errors.append(err_msg)
-                log_lines.append(f"[{now_str}] {err_msg}")
+                log_lines.append(f"[{now_str}] ERROR: {err_msg}")
                 if (idx + 1) % PROGRESS_INTERVAL == 0 or idx == total_packs - 1:
                     self._update_progress(
                         f"Procesando lote de despachos...\n"
@@ -397,16 +386,32 @@ class WmdsQueuedTasks(models.Model):
                     )
                 continue
 
-            # Validación de DOCK obligatoria (Caso 3)
-            if not tag.dock_id or not tag.on_dock:
-                warn_msg = f"Paquete {pack_id}: No se puede despachar sin DOCK asignado (DOCK N/A)."
-                _logger.warning(warn_msg)
+            # Validación de DOCK obligatoria solo para pedidos drop (sin bloquear full/mayoreo ni canceladas permitidas)
+            so = tag.so_id
+            is_cancelled_allowed = bool(so and so.state == 'cancel' and so._wmds_dispatch_allows_cancelled())
+            if tag._wmds_requires_dock_for_dispatch() and not is_cancelled_allowed and not tag._wmds_is_ready_in_dock():
+                warn_msg = tag._wmds_dock_block_message()
+                _logger.error(f"[DESPACHO EN COLA #{self.id}] {warn_msg}")
                 errors.append(warn_msg)
                 log_lines.append(f"[{now_str}] ERROR: {warn_msg}")
                 try:
                     with self.env.cr.savepoint():
                         if 'dispatch_status' in tag._fields:
                             tag.write({'dispatch_status': 'failed'})
+                        picking_err = so_pick_picking.get(so.id) if so else None
+                        if picking_err:
+                            self.env["wmds.log"].sudo().create({
+                                "pick": picking_err.id,
+                                "log": f"[ERROR DESPACHO EN COLA #{self.id}] {warn_msg}",
+                                "user": user_id,
+                            })
+                        elif so:
+                            self.env['wmds.log'].sudo().create({
+                                'sale': so.id,
+                                'log': f"[ERROR DESPACHO EN COLA #{self.id}] {warn_msg}",
+                                'user': user_id,
+                                'date': fields.Datetime.now(),
+                            })
                     self.env.cr.commit()
                 except Exception as write_err:
                     _logger.error(f"Error saving failed status for no-dock tag {pack_id}: {write_err}")
@@ -420,8 +425,6 @@ class WmdsQueuedTasks(models.Model):
                         "\n".join(log_lines)
                     )
                 continue
-
-            so = tag.so_id
             if so and so.state == 'cancel':
                 warn_msg = f"Paquete {pack_id}: No se puede despachar porque el pedido {so.name} está cancelado."
                 success_packs.append(f"Paquete {pack_id} (Omitido: Pedido Cancelado)")
@@ -582,11 +585,18 @@ class WmdsQueuedTasks(models.Model):
                 _logger.error(f"{err_msg}\n{traceback.format_exc()}")
                 errors.append(err_msg)
                 log_lines.append(f"[{now_str}] Paquete {pack_id}: ERROR - {err_detail}")
-                # Escribir estado 'failed' para esta EI en su propia transacción y hacer commit
+                # Escribir estado 'failed' y registrar en wmds.log para visibilidad
                 try:
                     with self.env.cr.savepoint():
                         if 'dispatch_status' in tag._fields:
                             tag.write({'dispatch_status': 'failed'})
+                        if so:
+                            self.env['wmds.log'].sudo().create({
+                                'sale': so.id,
+                                'log': f"[ERROR DESPACHO EN COLA #{self.id}] {err_msg}",
+                                'user': user_id,
+                                'date': fields.Datetime.now(),
+                            })
                     self.env.cr.commit()
                 except Exception as write_err:
                     _logger.error(f"Error saving failed status on tag {pack_id}: {write_err}")

@@ -583,6 +583,7 @@ class OdooManagerMiddlewareProd extends OdooManagerMiddlewareDefinition {
             get_available_bins: {url: '/wmds/v2/engine/get/available_bins', method: 'POST'},
             pack: {url: '/wmds/v2/engine/get/pack', method: 'POST'},            assign_pack: {url: '/wmds/v2/engine/post/pick_assign_operator', method: 'POST'},
             dispatch_orders: {url: '/wmds/v2/engine/post/dispatch_packet', method: 'POST'},
+            get_queued_task_status: {url: '/wmds/v2/engine/post/get_queued_task_status', method: 'POST'},
             batch_pick: {url: '/wmds/v2/engine/get/batch_pick', method: 'POST'},
             batch_details: {url: '/wmds/v2/engine/get/batch_details', method: 'POST'},
             cancel_batch: {url: '/wmds/v2/engine/post/cancel_batch', method: 'POST'},

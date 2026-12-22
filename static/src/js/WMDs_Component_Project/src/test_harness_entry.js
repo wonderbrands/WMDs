@@ -48,6 +48,10 @@ const testState = {
     serverFail: false,
     cancelledBarcodes: new Set(),
     mismatchBarcodes: new Set(),
+    mesaBarcodes: new Set(),
+    binBarcodes: new Set(),
+    fullBarcodes: new Set(),
+    wholesaleBarcodes: new Set(),
     backendCalls: [],
 };
 
@@ -82,6 +86,9 @@ const originalCallOdoo = async (context, term, params, options = {}) => {
                 lines: []
             };
 
+        case 'get_queued_task_status':
+            return { ok: true, failed_tasks: [] };
+
         case 'validate_attachment_guide': {
             const barcode = params.attachment_id || '';
             if (testState.cancelledBarcodes.has(barcode)) {
@@ -93,24 +100,65 @@ const originalCallOdoo = async (context, term, params, options = {}) => {
                     so_state: 'cancel',
                     total: 1,
                     current: 1,
-                    dispatched_count: 0
+                    dispatched_count: 0,
+                    requires_dock: true,
+                    order_flow_type: 'drop'
                 };
             }
             if (barcode.startsWith('INVALID')) {
                 return { valid: false, error: 'Etiqueta no encontrada en Odoo' };
             }
+            if (testState.mesaBarcodes.has(barcode) && params.purpose === 'dispatch') {
+                return {
+                    valid: false,
+                    not_registered: true,
+                    dock_blocked: true,
+                    name: barcode,
+                    so: barcode.split('/')[0] || barcode,
+                    requires_dock: true,
+                    order_flow_type: 'drop',
+                    location_label: 'Mesa de empaque / Sin registro en BIN ni DOCK',
+                    error: `Paquete ${barcode} no está registrado en BIN ni en DOCK (ubicación actual: Mesa de empaque / Sin registro).`
+                };
+            }
             const parts = barcode.match(/^([A-Za-z0-9_\-]+)\/(\d+)/);
             const so = parts ? parts[1] : barcode;
             const current = parts ? parseInt(parts[2], 10) : 1;
+            if (testState.binBarcodes.has(barcode)) {
+                return {
+                    valid: true,
+                    ei_exists: true,
+                    name: barcode,
+                    so: so,
+                    so_state: 'sale',
+                    total: 2,
+                    current: current,
+                    dispatched_count: 0,
+                    requires_dock: true,
+                    order_flow_type: 'drop',
+                    location_label: 'BIN BIN-TEST-01',
+                    state: { dispatched: false, on_bin: true, bin_name: 'BIN-TEST-01', on_dock: false, dock_name: false }
+                };
+            }
+            const isFull = testState.fullBarcodes.has(barcode);
+            const isWholesale = testState.wholesaleBarcodes.has(barcode);
             return {
                 valid: true,
+                ei_exists: true,
                 name: barcode,
                 so: so,
                 so_state: 'sale',
                 total: 2,
                 current: current,
                 dispatched_count: 0,
-                state: { dispatched: false, on_dock: true }
+                requires_dock: !(isFull || isWholesale),
+                order_flow_type: isWholesale ? 'wholesale' : (isFull ? 'full' : 'drop'),
+                location_label: (isFull || isWholesale) ? 'Mesa de empaque / Sin BIN ni DOCK' : 'DOCK DOCK-TEST-01',
+                state: {
+                    dispatched: false,
+                    on_dock: !(isFull || isWholesale),
+                    dock_name: (isFull || isWholesale) ? false : 'DOCK-TEST-01'
+                }
             };
         }
 

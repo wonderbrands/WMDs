@@ -11,6 +11,39 @@ class SOWMDS(models.Model):
     wmds_status = fields.Many2one('wmds.stock.status', string='WMDS Status', readonly=True)
     wmds_log = fields.One2many('wmds.log', 'sale', string='WMDS Log', readonly=True)
 
+    def _wmds_get_order_flow_type(self):
+        """Clasifica la orden en 'wholesale', 'full' o 'drop'.
+
+        Evidencia en código:
+        - Mayoreo ('wholesale'): `data_is_wholesale_sale` (controllers/dispatch.py,
+          models/sale_flow_edit.py, models/stock_flow_edit.py, models/bin_dock_operations.py)
+          o equipo de ventas con 'mayoreo' (models/stock_picking_barcode_print.py).
+        - Fulfillment ('full'): `_is_full_order()` (models/wmds_mysql_config.py / SLA_module),
+          `data_is_fulfillment` (controllers/barcode_controller.py) o `fulfillment` in
+          ('fbc', 'full') (controllers/order_channel.py).
+        - Resto: 'drop'.
+        """
+        self.ensure_one()
+        if getattr(self, 'data_is_wholesale_sale', False):
+            return 'wholesale'
+        team = getattr(self, 'team_id', False)
+        if team and 'mayoreo' in (getattr(team, 'name', '') or '').lower():
+            return 'wholesale'
+        is_full_fn = getattr(self, '_is_full_order', None)
+        if callable(is_full_fn) and is_full_fn():
+            return 'full'
+        if getattr(self, 'data_is_fulfillment', False):
+            return 'full'
+        fulfillment_val = (getattr(self, 'fulfillment', '') or '').strip().lower()
+        if fulfillment_val in ('fbc', 'full'):
+            return 'full'
+        return 'drop'
+
+    def _wmds_requires_dock_for_dispatch(self):
+        """Solo los pedidos drop requieren validación estricta BIN -> DOCK antes de despachar."""
+        self.ensure_one()
+        return self._wmds_get_order_flow_type() == 'drop'
+
     @api.model
     def _cron_update_sla_priorities(self):
         """ Delega en SLA_module para limpiar órdenes Full excluidas, calcular SLA en órdenes Drop sin SLA y actualizar prioridades """

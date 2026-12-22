@@ -14,61 +14,39 @@ class DockNBin(http.Controller):
     def validate_attachment_guide(self, **kw):
         try:
             attachment_id = kw.get("attachment_id")
+            purpose = (kw.get("purpose") or "").strip().lower()
             if not attachment_id:
                 return {'error': 'Not found', 'message': 'ID is required'}
 
-            # Buscar si ya existe
+            # Buscar si ya existe (NO auto-crear EI aquí para no falsificar estado BIN/DOCK)
             ei_tag = request.env["sale.order.ei"].sudo().search([
                     ('display_name_custom', '=', attachment_id)
                 ], limit=1)
 
-            # Si no existe, validar si es un formato SOXXXX/N válido según ei_total y auto-crearla en BD
-            if not ei_tag and '/' in attachment_id:
-                parts = attachment_id.split('/')
-                if len(parts) == 2:
-                    so_name, seq_str = parts
-                    try:
-                        seq = int(seq_str)
-                        so = request.env['sale.order'].sudo().search([('name', '=', so_name)], limit=1)
-                        if so and 0 < seq <= so.ei_total:
-                            sister_ei = request.env["sale.order.ei"].sudo().search([
-                                ('so_id', '=', so.id)
-                            ], order='id desc', limit=1)
-                            ei_tag = request.env["sale.order.ei"].sudo().create({
-                                'so_id': so.id,
-                                'sequence_number': seq,
-                                'on_bin': sister_ei.on_bin if sister_ei else False,
-                                'bin_id': sister_ei.bin_id.id if (sister_ei and sister_ei.bin_id) else False,
-                                'on_dock': sister_ei.on_dock if sister_ei else False,
-                                'dock_id': sister_ei.dock_id.id if (sister_ei and sister_ei.dock_id) else False,
-                                'dispatched': False,
-                            })
-                            _logger.info(f"Auto-creada EI {attachment_id} en validate_attachment_guide para SO {so.name}")
-                    except ValueError:
-                        pass
-
             if ei_tag:
-                # Contar cuántos paquetes del mismo SO ya están en proceso (en bin, dock o despachados)
+                so = ei_tag.so_id
                 already_processed_count = request.env["sale.order.ei"].sudo().search_count([
-                    ('so_id', '=', ei_tag.so_id.id),
+                    ('so_id', '=', so.id),
                     '|', '|', ('on_bin', '=', True), ('on_dock', '=', True), ('dispatched', '=', True)
                 ])
-
-                # Contar específicamente los ya despachados
                 dispatched_count = request.env["sale.order.ei"].sudo().search_count([
-                    ('so_id', '=', ei_tag.so_id.id),
+                    ('so_id', '=', so.id),
                     ('dispatched', '=', True)
                 ])
 
                 res = {
                     "valid": True,
-                    "so": ei_tag.so_id.name,
-                    "so_state": ei_tag.so_id.state,
+                    "ei_exists": True,
+                    "so": so.name,
+                    "so_state": so.state,
                     "name": ei_tag.display_name_custom,
-                    "total": ei_tag.so_id.ei_total,
+                    "total": so.ei_total,
                     "current": ei_tag.sequence_number,
                     "processed_count": already_processed_count,
                     "dispatched_count": dispatched_count,
+                    "order_flow_type": ei_tag._wmds_get_order_flow_type(),
+                    "requires_dock": ei_tag._wmds_requires_dock_for_dispatch(),
+                    "location_label": ei_tag._wmds_get_current_location_label(),
                     "state": {
                         "on_bin": ei_tag.on_bin,
                         "bin_name": ei_tag.bin_id.name if ei_tag.bin_id else False,
@@ -80,6 +58,70 @@ class DockNBin(http.Controller):
                 # Punto de extensión: datos extra de los complementos.
                 res.update(ei_tag._wmds_scan_extra_values())
                 return res
+
+            # No existe EI en BD: verificar si tiene formato SOXXXX/N válido
+            if '/' in attachment_id:
+                parts = attachment_id.split('/')
+                if len(parts) == 2:
+                    so_name, seq_str = parts
+                    try:
+                        seq = int(seq_str)
+                        so = request.env['sale.order'].sudo().search([('name', '=', so_name)], limit=1)
+                        if so and 0 < seq <= so.ei_total:
+                            order_flow_type = so._wmds_get_order_flow_type()
+                            requires_dock = so._wmds_requires_dock_for_dispatch()
+                            is_cancelled_hold = (so.state == 'cancel' and so._wmds_dispatch_allows_cancelled())
+                            location_label = "Mesa de empaque / Sin registro en BIN ni DOCK"
+
+                            if purpose == 'dispatch' and requires_dock and not is_cancelled_hold:
+                                return {
+                                    "valid": False,
+                                    "not_registered": True,
+                                    "dock_blocked": True,
+                                    "so": so.name,
+                                    "so_state": so.state,
+                                    "name": attachment_id,
+                                    "order_flow_type": order_flow_type,
+                                    "requires_dock": True,
+                                    "location_label": location_label,
+                                    "error": (
+                                        f"Paquete {attachment_id} no está registrado en BIN ni en DOCK "
+                                        f"(ubicación actual: {location_label}). "
+                                        f"Debe pasar por BIN y DOCK antes de despachar."
+                                    ),
+                                }
+
+                            already_processed_count = request.env["sale.order.ei"].sudo().search_count([
+                                ('so_id', '=', so.id),
+                                '|', '|', ('on_bin', '=', True), ('on_dock', '=', True), ('dispatched', '=', True)
+                            ])
+                            dispatched_count = request.env["sale.order.ei"].sudo().search_count([
+                                ('so_id', '=', so.id),
+                                ('dispatched', '=', True)
+                            ])
+                            return {
+                                "valid": True,
+                                "ei_exists": False,
+                                "so": so.name,
+                                "so_state": so.state,
+                                "name": attachment_id,
+                                "total": so.ei_total,
+                                "current": seq,
+                                "processed_count": already_processed_count,
+                                "dispatched_count": dispatched_count,
+                                "order_flow_type": order_flow_type,
+                                "requires_dock": requires_dock,
+                                "location_label": location_label,
+                                "state": {
+                                    "on_bin": False,
+                                    "bin_name": False,
+                                    "on_dock": False,
+                                    "dock_name": False,
+                                    "dispatched": False,
+                                }
+                            }
+                    except ValueError:
+                        pass
 
             return {"valid": False}
 

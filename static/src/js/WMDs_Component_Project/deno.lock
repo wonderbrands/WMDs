@@ -4,6 +4,7 @@
     "npm:@primeuix/themes@^2.0.2": "2.0.2",
     "npm:@primevue/themes@^4.5.4": "4.5.4",
     "npm:@vitejs/plugin-vue@^5.2.1": "5.2.4_vite@6.4.1__picomatch@4.0.3_vue@3.5.25",
+    "npm:dexie@^4.4.7": "4.4.7",
     "npm:pinia@^3.0.4": "3.0.4_vue@3.5.25",
     "npm:primevue@^4.5.4": "4.5.4_vue@3.5.25",
     "npm:qr-scanner@^1.4.2": "1.4.2",
@@ -403,6 +404,9 @@
     },
     "delayed-stream@1.0.0": {
       "integrity": "sha512-ZySD7Nf91aLB0RxL4KGrKHBXl7Eds1DAmEdcoVawXnLD7SDhpNgtuII2aAkg7a7QS41jxPSZ17p4VdGnMHk3MQ=="
+    },
+    "dexie@4.4.7": {
+      "integrity": "sha512-wemFiCl3DTCnfzyqepUTX1ugbYbkTrw3aEZOG7YjAOUoEQB5g5PrEywPzk5JpbX/SxqQ9IvjUpxCDIEjoOWEfA=="
     },
     "ecc-jsbn@0.1.2": {
       "integrity": "sha512-eh9O+hwRHNbG4BLTjEl3nw044CkGm5X6LoaCf7LPp7UU8Qrt47JYNi6nPX8xjW97TKGKm1ouctg0QSpZe9qrnw==",
@@ -861,6 +865,7 @@
         "npm:@primeuix/themes@^2.0.2",
         "npm:@primevue/themes@^4.5.4",
         "npm:@vitejs/plugin-vue@^5.2.1",
+        "npm:dexie@^4.4.7",
         "npm:pinia@^3.0.4",
         "npm:primevue@^4.5.4",
         "npm:qr-scanner@^1.4.2",

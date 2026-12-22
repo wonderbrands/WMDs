@@ -140,6 +140,51 @@ class DispatchSessionController(http.Controller):
             if not operator:
                 return {"ok": False, "error": "Operador no encontrado"}
 
+            # Validar EI y DOCK ANTES de crear sesión o línea (sin auto-creación de EI)
+            ei_rec = request.env["sale.order.ei"].sudo().search([('display_name_custom', '=', ei_name)], limit=1)
+            if ei_rec and ei_rec.dispatched:
+                return {
+                    "ok": False,
+                    "error": f"La etiqueta {ei_name} ya fue despachada anteriormente."
+                }
+
+            so = request.env['sale.order'].sudo().search([('name', '=', so_name)], limit=1) if so_name else False
+            if not so and ei_rec:
+                so = ei_rec.so_id
+
+            if not ei_rec and not so:
+                return {"ok": False, "error": f"La etiqueta {ei_name} no existe en el sistema."}
+
+            requires_dock = so._wmds_requires_dock_for_dispatch() if so else (
+                ei_rec._wmds_requires_dock_for_dispatch() if ei_rec else True
+            )
+            is_cancelled_hold = bool(so and so.state == 'cancel' and so._wmds_dispatch_allows_cancelled())
+
+            if requires_dock and not is_cancelled_hold:
+                if not ei_rec:
+                    loc = "Mesa de empaque / Sin registro en BIN ni DOCK"
+                    msg = (
+                        f"Paquete {ei_name} no está registrado en BIN ni en DOCK "
+                        f"(ubicación actual: {loc}). Debe pasar por BIN y DOCK antes de despachar."
+                    )
+                    return {
+                        "ok": False,
+                        "dock_blocked": True,
+                        "location": loc,
+                        "dock_message": msg,
+                        "message": msg,
+                    }
+                if not ei_rec._wmds_is_ready_in_dock():
+                    loc = ei_rec._wmds_get_current_location_label()
+                    msg = ei_rec._wmds_dock_block_message()
+                    return {
+                        "ok": False,
+                        "dock_blocked": True,
+                        "location": loc,
+                        "dock_message": msg,
+                        "message": msg,
+                    }
+
             # Buscar o crear sesión activa
             session = request.env["wmds.dispatch.session"].sudo().search([
                 ('operator_id', '=', operator.id),
@@ -164,35 +209,6 @@ class DispatchSessionController(http.Controller):
 
             if existing:
                 return {"ok": True, "session_id": session.id, "duplicate": True}
-
-            # Verificar si la EI ya fue despachada previamente
-            ei_rec = request.env["sale.order.ei"].sudo().search([('display_name_custom', '=', ei_name)], limit=1)
-            if ei_rec and ei_rec.dispatched:
-                return {
-                    "ok": False,
-                    "error": f"La etiqueta {ei_name} ya fue despachada anteriormente."
-                }
-
-            so = request.env['sale.order'].sudo().search([('name', '=', so_name)], limit=1)
-
-            # Si no existe en BD pero la SO es válida, asegurar creación inmediata en BD
-            if not ei_rec and so:
-                try:
-                    seq_cand = int(current) if current else (int(ei_name.split('/')[1]) if '/' in ei_name else 1)
-                    if 0 < seq_cand <= so.ei_total:
-                        sister_ei = request.env["sale.order.ei"].sudo().search([
-                            ('so_id', '=', so.id)
-                        ], order='id desc', limit=1)
-                        ei_rec = request.env["sale.order.ei"].sudo().create({
-                            'so_id': so.id,
-                            'sequence_number': seq_cand,
-                            'on_dock': sister_ei.on_dock if sister_ei else True,
-                            'dock_id': sister_ei.dock_id.id if (sister_ei and sister_ei.dock_id) else False,
-                            'dispatched': False,
-                        })
-                        _logger.info(f"Auto-creada EI {ei_name} en save_dispatch_session_line para SO {so.name}")
-                except Exception as e_create:
-                    _logger.warning(f"Error auto-creando EI {ei_name} en save_dispatch_session_line: {e_create}")
 
             # Obtener producto y carrier de la SO
             product_name = ""
