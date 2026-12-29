@@ -9,10 +9,15 @@ import QrScanner from 'qr-scanner'
 import Quagga from 'quagga';
 import ToastService from 'primevue/toastservice';
 import registry from './registry';
+import BarcodeScannerComponent from './components/QRScannerComponent/BarcodeScannerComponent.vue';
+import QRScannerComponent from './components/QRScannerComponent/QRScannerComponent.vue';
 import { useGeneralStore } from './store/index';
 
 window.WMDSVue = Vue;
 window.WMDSStore = { useGeneralStore };
+
+// Se publican al cargar el bundle: los complementos los heredan al evaluarse.
+Object.assign(registry.components, { BarcodeScannerComponent, QRScannerComponent });
 
 QrScanner.WORKER_PATH = null
 window.QrScanner = QrScanner

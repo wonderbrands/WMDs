@@ -6,6 +6,8 @@ const registry = {
     managerScreens: existing.managerScreens || {},
     managerComponents: existing.managerComponents || {},
     endpoints: existing.endpoints || {},
+    // Componentes del núcleo que los complementos pueden heredar (extends).
+    components: existing.components || {},
     _app: existing._app || null,
 
     registerScreen(key, component) {
