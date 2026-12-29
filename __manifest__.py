@@ -14,6 +14,7 @@
     'version': '18.0.18.3',
 
     'depends': [
+        'wb_sale_wholesale_approval',
         'base',
         'web',
         "website",
